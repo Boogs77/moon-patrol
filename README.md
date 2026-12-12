@@ -6,7 +6,7 @@ off-the-shelf 2-relay board.
 
 > **Status: not tested.** This is a clean redesign of a controller that runs in a real cabinet.
 > The firmware has not been compiled, the PC program has only had a dry run without a serial
-> port, and the wiring has not been built.
+> port, and the wiring has not been built. No tests are planned: it is published as a reference.
 
 ## Contents
 
