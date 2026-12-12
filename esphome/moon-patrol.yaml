@@ -1,0 +1,178 @@
+# Arcade cabinet power and artwork controller.
+# Hardware: NodeMCU v2 (ESP8266) + 2-channel opto-isolated relay board (active low).
+# STATUS: written for a fresh build. Not yet compiled or tested on hardware.
+
+substitutions:
+  name: moon-patrol
+  friendly_name: Moon Patrol
+
+esphome:
+  name: ${name}
+  friendly_name: ${friendly_name}
+
+esp8266:
+  board: nodemcuv2
+
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+  ap:
+    ssid: "${friendly_name} Setup"
+    password: !secret ap_password
+
+captive_portal:
+
+# The hardware UART is used to read from the PC, so serial logging is off.
+logger:
+  level: DEBUG
+  baud_rate: 0
+
+api:
+  encryption:
+    key: !secret api_key
+
+ota:
+  - platform: esphome
+    password: !secret ota_password
+
+web_server:
+  port: 80
+  version: 3
+  auth:
+    username: !secret web_username
+    password: !secret web_password
+  # Artwork box on top of the page. The page needs internet access for this.
+  js_include: arcade-art.js
+  sorting_groups:
+    - id: group_main
+      name: "Cabinet"
+      sorting_weight: 10
+    - id: group_game
+      name: "Game"
+      sorting_weight: 20
+
+# RX only, on D7 (GPIO13, the swapped hardware UART). This keeps the on-board
+# USB chip off the data line.
+uart:
+  id: uart_bus
+  rx_pin: D7
+  baud_rate: 9600
+  debug:
+    direction: RX
+    dummy_receiver: true
+    after:
+      delimiter: "\n"
+    sequence:
+      - lambda: |-
+          // Protocol: "#ON" (heartbeat) or "<short_name>;<title>", one per line.
+          std::string line(bytes.begin(), bytes.end());
+          while (!line.empty() && (line.back() == '\n' || line.back() == '\r'))
+            line.pop_back();
+          if (line == "#ON") {
+            id(pc_alive).execute();
+            return;
+          }
+          auto sep = line.find(';');
+          if (sep == std::string::npos)
+            return;
+          id(game_pic).publish_state(line.substr(0, sep));
+          id(game_title).publish_state(line.substr(sep + 1));
+
+text_sensor:
+  - platform: template
+    id: game_pic
+    name: "Pic ${friendly_name}"
+    web_server:
+      sorting_group_id: group_game
+  - platform: template
+    id: game_title
+    name: "Rom ${friendly_name}"
+    web_server:
+      sorting_group_id: group_game
+
+switch:
+  # Relay 1: in parallel with the PC power button. Never switched directly.
+  - platform: gpio
+    id: relay_pc
+    pin: D5
+    inverted: true
+    restore_mode: ALWAYS_OFF
+    internal: true
+  # Relay 2: TV mains. Follows the PC.
+  - platform: gpio
+    id: relay_tv
+    pin: D2
+    inverted: true
+    restore_mode: ALWAYS_OFF
+    name: "${friendly_name} TV"
+    web_server:
+      sorting_group_id: group_main
+      sorting_weight: 30
+
+  # The switch used by Home Assistant and voice assistants.
+  - platform: template
+    name: "${friendly_name}"
+    web_server:
+      sorting_group_id: group_main
+      sorting_weight: 10
+    lambda: return id(pc_on).state;
+    turn_on_action:
+      - if:
+          condition:
+            binary_sensor.is_off: pc_on
+          then:
+            - script.execute: pc_button
+          else:
+            - switch.turn_on: relay_tv
+    turn_off_action:
+      - if:
+          condition:
+            binary_sensor.is_on: pc_on
+          then:
+            - script.execute: pc_button
+          else:
+            - switch.turn_off: relay_tv
+
+binary_sensor:
+  # True while the PC keeps sending the heartbeat.
+  - platform: template
+    id: pc_on
+    name: "${friendly_name} PC"
+    web_server:
+      sorting_group_id: group_main
+      sorting_weight: 20
+    on_press:
+      - switch.turn_on: relay_tv
+    on_release:
+      - switch.turn_off: relay_tv
+
+script:
+  # Restarted by every heartbeat (sent every 5 s).
+  - id: pc_alive
+    mode: restart
+    then:
+      - binary_sensor.template.publish:
+          id: pc_on
+          state: true
+      - delay: 15s
+      - binary_sensor.template.publish:
+          id: pc_on
+          state: false
+  # One press of the power button; further requests are ignored for 60 s.
+  - id: pc_button
+    mode: single
+    then:
+      - switch.turn_on: relay_pc
+      - delay: 1s
+      - switch.turn_off: relay_pc
+      - delay: 60s
+
+button:
+  - platform: restart
+    name: "${friendly_name} restart board"
+
+sensor:
+  - platform: uptime
+    name: "${friendly_name} uptime"
+  - platform: wifi_signal
+    name: "${friendly_name} WiFi signal"
