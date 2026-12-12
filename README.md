@@ -134,3 +134,8 @@ Preview without a game: `http://<board-address>/?demo=mpatrol`.
 
 The separate adapter with DTR and RTS unconnected is also meant to stop the board restarting when
 the PC boots; the cause of those restarts has not been proven.
+
+## License
+
+Code, diagrams and text: [MIT](LICENSE). The artwork from Arcade Database is **not** covered: it
+belongs to its owners and needs your own permission.
